@@ -14,7 +14,7 @@ import time
 
 dll = ctypes.CDLL(str(pathlib.Path(sys.argv[1]).resolve()))
 tool, fake_installer = sys.argv[2:4]
-OK, NO_UPDATE, NETWORK, SIGNATURE, USAGE = 0, 1, -2, -3, -1
+OK, NO_UPDATE, CANCELLED, NETWORK, SIGNATURE, USAGE = 0, 1, 2, -2, -3, -1
 Progress = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)
 dll.sigupdate_new.restype = ctypes.c_void_p
 dll.sigupdate_new.argtypes = [ctypes.c_char_p] * 5
@@ -24,6 +24,8 @@ dll.sigupdate_check.argtypes = [ctypes.c_void_p]
 dll.sigupdate_download.argtypes = [ctypes.c_void_p, Progress, ctypes.c_void_p]
 dll.sigupdate_install.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
 dll.sigupdate_free.argtypes = [ctypes.c_void_p]
+dll.sigupdate_cancel.argtypes = [ctypes.c_void_p]
+dll.sigupdate_cancel.restype = None
 dll.sigupdate_free.restype = None
 
 
@@ -34,7 +36,9 @@ def run(*args):
 class Handler(http.server.SimpleHTTPRequestHandler):
     # /moved/x redirects to /x, as GitHub's downloads do.
     def do_GET(self):
-        if self.path.startswith("/moved/"):
+        if self.path == "/stalled":
+            time.sleep(8)
+        elif self.path.startswith("/moved/"):
             self.send_response(302)
             self.send_header("Location", self.path[len("/moved"):])
             self.end_headers()
@@ -87,9 +91,19 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
     u = new(place="b")
     assert dll.sigupdate_check(u) == OK
     assert dll.sigupdate_download(u, Progress(), None) == OK
-    with open(folder / "b" / "sigupdate-example" / installer.name, "ab") as file:
+    [downloaded] = (folder / "b").glob(f"sigupdate-example-*/{installer.name}")
+    with open(downloaded, "ab") as file:
         file.write(b"x")
     assert dll.sigupdate_install(u, None) == SIGNATURE
+    assert dll.sigupdate_install(u, None) == USAGE
+    assert dll.sigupdate_download(u, Progress(), None) == OK
+    marker = folder / "second.txt"
+    assert dll.sigupdate_install(u, f'"{marker}" x'.encode()) == OK
+    for _ in range(100):
+        if marker.exists():
+            break
+        time.sleep(0.1)
+    assert marker.exists()
     dll.sigupdate_free(u)
 
     u = new(version="1.2.0", place="c")
@@ -97,6 +111,14 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
     dll.sigupdate_free(u)
     u = new(path="/missing", place="c")
     assert dll.sigupdate_check(u) == NETWORK
+    dll.sigupdate_free(u)
+
+    # The server doesn't answer.
+    u = new(path="/stalled", place="c")
+    threading.Timer(0.5, dll.sigupdate_cancel, [u]).start()
+    start = time.monotonic()
+    assert dll.sigupdate_check(u) == CANCELLED
+    assert time.monotonic() - start < 3
     dll.sigupdate_free(u)
 
     with open(installer, "ab") as file:

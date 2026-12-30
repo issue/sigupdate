@@ -3,6 +3,7 @@
 #include "client.h"
 #include "sigupdate.h"
 
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -56,7 +57,7 @@ struct Setup
     int installerRequests = 0;
     std::filesystem::path folder = std::filesystem::temp_directory_path() / "sigupdate-test";
     Client client{"https://example.org/updates/feed", key.publicKey, "example", "1.9.0", folder,
-                  [this](const std::string &url, const Sink &sink) { return fetch(url, sink); }};
+                  [this](const std::string &url, const Sink &sink, const std::atomic<bool> &) { return fetch(url, sink); }};
 
     Setup()
     {
@@ -84,7 +85,7 @@ struct Setup
         }
         return true;
     }
-    bool folderEmpty() const { return !std::filesystem::exists(folder / "sigupdate-example" / feed.file); }
+    bool folderEmpty() const { return !std::filesystem::exists(folder) || std::filesystem::is_empty(folder); }
 };
 
 void downloads()
@@ -166,7 +167,7 @@ void badFeeds()
     for (const std::string &text : {
              std::string(), changed("sigupdate 1", "sigupdate 2"), changed("app example\n", ""), changed("app example", "app other"),
              changed("example-1.10.0.exe", "../example.exe"), changed("example-1.10.0.exe", "a/b.exe"),
-             changed("example-1.10.0.exe", "a\\b.exe"), changed("example-1.10.0.exe", "example.bat"),
+             changed("example-1.10.0.exe", "a\\b.exe"), changed("example-1.10.0.exe", "example.bat"), changed("example-1.10.0.exe", "example.msi"),
              changed("example-1.10.0.exe", ".exe"), changed("size 100000", "size 0"), changed("size 100000", "size -1"),
              changed("size 100000", "size 9999999999999"), changed("sha512 ", "sha512 a"), changed("version 1.10.0", "version new"),
              good + "version 3.0\n", good + "word\n", good.substr(0, good.size() - 10)}) {
@@ -201,8 +202,39 @@ void cancel()
             s.client.cancel();
     }) == SIGUPDATE_CANCELLED);
     CHECK(s.client.installer().empty() && s.folderEmpty());
+    CHECK(s.client.download({}) == SIGUPDATE_CANCELLED);
+    CHECK(s.client.check() == SIGUPDATE_CANCELLED);
+
+    Setup before;
+    before.client.cancel();
+    CHECK(before.client.check() == SIGUPDATE_CANCELLED);
+}
+
+void folders()
+{
+    Setup s;
+    const auto old = s.folder / "sigupdate-example-0123456789abcdef";
+    const auto recent = s.folder / "sigupdate-example-0123456789abcdee";
+    const auto other = s.folder / "sigupdate-example-app-0123456789abcdef";
+    for (const auto &path : {old, recent, other})
+        std::filesystem::create_directories(path);
+    for (const auto &path : {old, other})
+        std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - std::chrono::hours(48));
     CHECK(s.client.check() == SIGUPDATE_OK);
+    CHECK(!std::filesystem::exists(old) && std::filesystem::exists(recent) && std::filesystem::exists(other));
+
+    // Two copies of the app don't get in each other's way.
+    Client second("https://example.org/updates/feed", s.key.publicKey, "example", "1.9.0", s.folder,
+                  [&](const std::string &url, const Sink &sink, const std::atomic<bool> &) { return s.fetch(url, sink); });
     CHECK(s.client.download({}) == SIGUPDATE_OK);
+    CHECK(second.check() == SIGUPDATE_OK && second.download({}) == SIGUPDATE_OK);
+    CHECK(s.client.installer() != second.installer());
+    CHECK(std::filesystem::exists(s.client.installer()) && std::filesystem::exists(second.installer()));
+
+    s.client.discard();
+    CHECK(s.client.installer().empty());
+    CHECK(s.client.download({}) == SIGUPDATE_OK);
+    CHECK(std::filesystem::exists(s.client.installer()));
 }
 
 void arguments()
@@ -251,6 +283,7 @@ int main()
     badFeeds();
     network();
     cancel();
+    folders();
     arguments();
     knownValues();
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);

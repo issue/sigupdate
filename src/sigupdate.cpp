@@ -71,7 +71,12 @@ int SIGUPDATE_CALL sigupdate_install(sigupdate *u, const char *arguments)
 {
     if (!u || u->client.installer().empty())
         return SIGUPDATE_ERROR_USAGE;
-    return guarded([&] { return startInstaller(u->client.installer(), u->client.feed().sha512, arguments ? arguments : ""); });
+    return guarded([&] {
+        const int result = startInstaller(u->client.installer(), u->client.feed().sha512, arguments ? arguments : "");
+        if (result == SIGUPDATE_ERROR_FILE || result == SIGUPDATE_ERROR_SIGNATURE)
+            u->client.discard();
+        return result;
+    });
 }
 
 void SIGUPDATE_CALL sigupdate_cancel(sigupdate *u)

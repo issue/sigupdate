@@ -35,5 +35,9 @@ with tempfile.TemporaryDirectory() as name:
     run("feed", "example", "1.2 beta", installer, feed, ok=False)
     run("sign", installer, feed, ok=False)
     run("sign", key, installer, ok=False)
+    before = key.read_bytes(), installer.read_bytes()
+    run("feed", "example", "1.2.0", installer, key, ok=False)
+    run("feed", "example", "1.2.0", installer, installer, ok=False)
+    assert (key.read_bytes(), installer.read_bytes()) == before
     run(ok=False)
 print("ok")

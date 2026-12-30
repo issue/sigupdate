@@ -48,7 +48,7 @@ endif()
 add_executable(sigupdate-tool tools/sigupdate-tool.cpp)
 target_link_libraries(sigupdate-tool PRIVATE sigupdate_core)
 if(WIN32)
-    target_link_libraries(sigupdate-tool PRIVATE bcrypt)
+    target_link_libraries(sigupdate-tool PRIVATE bcrypt advapi32)
     target_compile_definitions(sigupdate-tool PRIVATE NOMINMAX)
 endif()
 

@@ -27,7 +27,7 @@ bool installerName(std::string_view name)
         return false;
     std::string end(name.substr(name.size() - 4));
     std::transform(end.begin(), end.end(), end.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; });
-    return end == ".exe" || end == ".msi";
+    return end == ".exe";
 }
 
 std::vector<unsigned long> parts(std::string_view version)

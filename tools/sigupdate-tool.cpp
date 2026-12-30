@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <bcrypt.h>
+#include <sddl.h>
 #else
 #include <sys/stat.h>
 #endif
@@ -48,6 +49,27 @@ bool writeFile(const std::string &path, const std::string &text)
     return bool(file.flush());
 }
 
+// A new file that only this user can read.
+bool writeKey(const std::string &path, const std::string &text)
+{
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES attributes = {sizeof(attributes), nullptr, FALSE};
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA("D:P(A;;FA;;;OW)", SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr))
+        return false;
+    const HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    LocalFree(attributes.lpSecurityDescriptor);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD written = 0;
+    const bool ok = WriteFile(file, text.data(), DWORD(text.size()), &written, nullptr) && written == text.size();
+    CloseHandle(file);
+    return ok;
+#else
+    umask(077);
+    return writeFile(path, text);
+#endif
+}
+
 bool randomBytes(std::vector<std::uint8_t> &out)
 {
 #ifdef _WIN32
@@ -82,10 +104,7 @@ int keygen(const std::string &path)
     if (!randomBytes(seed))
         return fail("No random numbers");
     const std::string text = toBase64(seed) + '\n';
-#ifndef _WIN32
-    umask(077);
-#endif
-    if (!writeFile(path, text))
+    if (!writeKey(path, text))
         return fail("Can't write " + path);
     crypto_ed25519_key_pair(secret.data(), key.data(), seed.data());
     std::cout << toBase64(key) << '\n';
@@ -100,6 +119,8 @@ int makeFeed(const std::string &app, const std::string &version, const std::stri
     const std::string text = writeFeed(feed);
     if (!parseFeed(text))
         return fail("The app, the version or the name of the installer is not allowed");
+    if (const auto old = readFile(out); old && !parseFeed(*old))
+        return fail(out + " is already there and is not a feed");
     return writeFile(out, text) ? 0 : fail("Can't write " + out);
 }
 

@@ -48,7 +48,10 @@ The key and the signature have the same format as Sparkle's for macOS, so one ke
 
 The feed is signed and holds the app's name, the version, and the size and SHA-512 of the installer. An
 installer that was changed, that belongs to another app or that isn't newer is not started. The installer is
-checked again right before it starts.
+checked again right before it starts. Only `.exe` installers work.
+
+It can't protect a computer that already runs malware as the same user. Build your installer so that it loads no
+DLLs from its own folder.
 
 Someone who controls the server can still hide a new version. And Windows shows its own warnings for
 installers without a code signing certificate; sigupdate doesn't change that.

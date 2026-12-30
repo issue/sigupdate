@@ -46,7 +46,8 @@ typedef void(SIGUPDATE_CALL *sigupdate_progress)(void *user, int percent);
    public_key: base64, from "sigupdate-tool keygen".
    app:        the name in the feed; letters, digits, ".", "_" and "-".
    version:    of the running app, such as "1.2.0".
-   folder:     where to put a folder for the installer. NULL for the temp folder.
+   folder:     where to put a new folder for the installer, writable only for
+               this user. NULL for the temp folder.
    Returns NULL if an argument is wrong. */
 SIGUPDATE_API sigupdate *SIGUPDATE_CALL sigupdate_new(const char *feed_url, const char *public_key, const char *app,
                                                       const char *version, const char *folder);
@@ -55,17 +56,19 @@ SIGUPDATE_API void SIGUPDATE_CALL sigupdate_free(sigupdate *u);
 /* SIGUPDATE_OK if there is a newer version. Deletes an installer from before. */
 SIGUPDATE_API int SIGUPDATE_CALL sigupdate_check(sigupdate *u);
 
-/* The version that sigupdate_check() found, else "". */
+/* The version that sigupdate_check() found, else "". Valid until the next check. */
 SIGUPDATE_API const char *SIGUPDATE_CALL sigupdate_version(const sigupdate *u);
 
 /* Downloads and checks the installer. progress may be NULL. */
 SIGUPDATE_API int SIGUPDATE_CALL sigupdate_download(sigupdate *u, sigupdate_progress progress, void *user);
 
 /* Checks the installer again and starts it. The app should quit afterwards.
-   arguments may be NULL. */
+   arguments may be NULL. After SIGUPDATE_ERROR_FILE or _SIGNATURE, download
+   it again. */
 SIGUPDATE_API int SIGUPDATE_CALL sigupdate_install(sigupdate *u, const char *arguments);
 
-/* Ends a running check or download. Holds until the next sigupdate_check(). */
+/* Ends the running check or download. From then on every check and download
+   returns SIGUPDATE_CANCELLED; make a new sigupdate to try again. */
 SIGUPDATE_API void SIGUPDATE_CALL sigupdate_cancel(sigupdate *u);
 
 #ifdef __cplusplus
