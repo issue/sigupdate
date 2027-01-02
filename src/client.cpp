@@ -47,16 +47,18 @@ bool Client::valid() const
 // What earlier runs left. Newer ones may belong to another running copy.
 void Client::removeOldFolders() const
 {
-    const std::string start = "sigupdate-" + m_app + "-";
+    // Compared as the system has them: not every name on Windows converts to UTF-8.
+    const auto start = std::filesystem::path("sigupdate-" + m_app + "-").native();
+    const auto digits = std::filesystem::path("0123456789abcdef").native();
     const auto limit = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
     std::error_code error;
     std::filesystem::directory_iterator it(m_parent, error);
     for (; !error && it != std::filesystem::directory_iterator(); it.increment(error)) {
-        const std::string name = it->path().filename().u8string();
+        const auto name = it->path().filename().native();
         std::error_code ignored;
         const auto time = it->last_write_time(ignored);
-        if (startsWith(name, start) && name.size() == start.size() + 16
-            && name.find_first_not_of("0123456789abcdef", start.size()) == name.npos && !ignored && time < limit)
+        if (name.compare(0, start.size(), start) == 0 && name.size() == start.size() + 16
+            && name.find_first_not_of(digits, start.size()) == name.npos && !ignored && time < limit)
             std::filesystem::remove_all(it->path(), ignored);
     }
 }

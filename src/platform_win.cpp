@@ -124,14 +124,42 @@ private:
     std::atomic<bool> m_failed{false};
 };
 
+std::wstring finalPath(HANDLE file, DWORD flags)
+{
+    std::wstring path(32768, L'\0');
+    const DWORD size = GetFinalPathNameByHandleW(file, path.data(), DWORD(path.size()), flags);
+    path.resize(size < path.size() ? size : 0);
+    return path;
+}
+
+// For drives that the mount manager doesn't know, such as some RAM disks.
+std::wstring pathFromDevice(HANDLE file)
+{
+    std::wstring path = finalPath(file, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
+    if (path.empty())
+        path = finalPath(file, FILE_NAME_OPENED | VOLUME_NAME_NT);
+    const DWORD drives = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        const wchar_t drive[] = {wchar_t(L'A' + i), L':', L'\0'};
+        wchar_t target[1024];
+        if (!(drives & (DWORD(1) << i)) || !QueryDosDeviceW(drive, target, 1024))
+            continue;
+        const std::wstring device = target;
+        if (path.size() > device.size() && path.compare(0, device.size(), device) == 0 && path[device.size()] == L'\\')
+            return drive + path.substr(device.size());
+    }
+    return {};
+}
+
 // Where an open file really is, whatever links the path to it went through.
 std::wstring realPath(HANDLE file)
 {
-    std::wstring path(32768, L'\0');
-    const DWORD size = GetFinalPathNameByHandleW(file, path.data(), DWORD(path.size()), FILE_NAME_NORMALIZED);
-    if (size == 0 || size >= path.size())
-        return {};
-    path.resize(size);
+    std::wstring path = finalPath(file, FILE_NAME_NORMALIZED);
+    // Some network shares can't tell the normalized name.
+    if (path.empty())
+        path = finalPath(file, FILE_NAME_OPENED);
+    if (path.empty())
+        return pathFromDevice(file);
     // ShellExecute doesn't take this form.
     if (path.compare(0, 8, L"\\\\?\\UNC\\") == 0)
         return L"\\\\" + path.substr(8);
@@ -208,8 +236,9 @@ int startInstaller(const std::filesystem::path &path, const std::string &sha512,
         return SIGUPDATE_ERROR_SIGNATURE;
 
     const std::wstring checked = realPath(handle);
+    // The file is good, so downloading it again wouldn't help.
     if (checked.empty())
-        return SIGUPDATE_ERROR_FILE;
+        return SIGUPDATE_ERROR_START;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const std::wstring wideArguments = wide(arguments);
     SHELLEXECUTEINFOW info = {};

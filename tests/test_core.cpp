@@ -220,6 +220,12 @@ void folders()
         std::filesystem::create_directories(path);
     for (const auto &path : {old, other})
         std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - std::chrono::hours(48));
+#ifdef _WIN32
+    // Half a surrogate pair, which has no UTF-8 form.
+    const auto odd = s.folder / L"\xD800.txt";
+    std::ofstream(odd).put('x');
+    CHECK(std::filesystem::exists(odd));
+#endif
     CHECK(s.client.check() == SIGUPDATE_OK);
     CHECK(!std::filesystem::exists(old) && std::filesystem::exists(recent) && std::filesystem::exists(other));
 

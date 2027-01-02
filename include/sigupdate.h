@@ -35,8 +35,8 @@ enum {
     SIGUPDATE_ERROR_NETWORK = -2,
     SIGUPDATE_ERROR_SIGNATURE = -3, /* the feed or the installer is not what was signed */
     SIGUPDATE_ERROR_FEED = -4,     /* signed, but not a feed for this app */
-    SIGUPDATE_ERROR_FILE = -5,     /* the installer could not be written */
-    SIGUPDATE_ERROR_START = -6     /* the installer did not start, or the user said no */
+    SIGUPDATE_ERROR_FILE = -5,     /* the installer could not be written or read */
+    SIGUPDATE_ERROR_START = -6     /* the installer could not be started, or the user said no */
 };
 
 typedef void(SIGUPDATE_CALL *sigupdate_progress)(void *user, int percent);
